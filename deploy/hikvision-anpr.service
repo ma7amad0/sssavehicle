@@ -1,0 +1,21 @@
+[Unit]
+Description=Hikvision ANPR Pushover Webhook Listener
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/hikvision-anpr
+ExecStart=/opt/hikvision-anpr/.venv/bin/python app.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+
+# Basic hardening compatible with writing data/events.db and logs/app.log
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
