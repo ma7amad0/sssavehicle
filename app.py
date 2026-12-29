@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import errno
+import fnmatch
 import ipaddress
 import logging
 import os
@@ -24,7 +25,7 @@ import requests
 from flask import Flask, Request, Response, jsonify, request
 from waitress import serve
 
-from config import Config
+from config import Config, normalize_plate
 
 PUSHOVER_API_URL = "https://api.pushover.net/1/messages.json"
 JPEG_MAGIC = b"\xff\xd8\xff"
@@ -309,6 +310,24 @@ def get_client_ip(req: Request, trust_proxy_headers: bool) -> str:
             if first_hop:
                 return normalize_ip(first_hop)
     return peer_ip
+
+
+def matches_plate_filter(plate: str, filter_patterns: frozenset[str]) -> bool:
+    """Return True when no plate filter is configured or the normalized plate matches."""
+    if not filter_patterns:
+        return True
+    if plate.strip().upper() == "UNKNOWN":
+        return False
+    normalized = normalize_plate(plate, keep_wildcards=False)
+    if not normalized:
+        return False
+    for pattern in filter_patterns:
+        if "*" in pattern or "?" in pattern:
+            if fnmatch.fnmatchcase(normalized, pattern):
+                return True
+        elif normalized == pattern:
+            return True
+    return False
 
 
 def _strip_namespace(tag: str) -> str:
@@ -673,6 +692,8 @@ class PushoverNotifier:
         if self.config.pushover_priority == 2:
             payload["retry"] = "60"
             payload["expire"] = "3600"
+        if self.config.pushover_sound:
+            payload["sound"] = self.config.pushover_sound
 
         session = self._get_session()
         max_attempts = 2
@@ -722,9 +743,10 @@ class PushoverNotifier:
                     pass
                 result_status = "sent" if attachment_bytes is not None else "sent_no_image"
                 self.logger.info(
-                    "Pushover delivered: plate=%s status=%s image_bytes=%d request_id=%s",
+                    "Pushover delivered: plate=%s status=%s sound=%s image_bytes=%d request_id=%s",
                     event.license_plate,
                     result_status,
+                    self.config.pushover_sound or "default",
                     len(attachment_bytes) if attachment_bytes else 0,
                     request_id or "-",
                 )
@@ -812,6 +834,25 @@ def create_app(config: Config | None = None, notifier: PushoverNotifier | None =
                 client_ip,
                 event.event_type or "-",
                 event.license_plate or "-",
+            )
+            return "OK", 200
+
+        if cfg.filter_plates and not matches_plate_filter(event.license_plate, cfg.filter_plates):
+            logger.info(
+                "Ignored event by plate filter: plate=%s allowed_plates=%s direction=%s camera_ip=%s",
+                event.license_plate,
+                ",".join(sorted(cfg.filter_plates)),
+                event.direction or "-",
+                client_ip,
+            )
+            db.insert_event(
+                timestamp=event.date_time,
+                plate=event.license_plate,
+                direction=event.direction,
+                vehicle_type=event.vehicle_type,
+                region=event.region,
+                camera_ip=client_ip,
+                pushover_status="skipped_plate_filter",
             )
             return "OK", 200
 
@@ -910,15 +951,17 @@ def main() -> None:
     logger = app.extensions["logger"]
 
     logger.info(
-        "Starting Hikvision ANPR listener on http://%s:%d%s (waitress=%s, debug=%s, allowed_ips=%s, filter_direction=%s, cooldown=%.1fs)",
+        "Starting Hikvision ANPR listener on http://%s:%d%s (waitress=%s, debug=%s, allowed_ips=%s, filter_plates=%s, filter_direction=%s, cooldown=%.1fs, sound=%s)",
         cfg.listen_host,
         cfg.listen_port,
         cfg.endpoint_path,
         cfg.use_waitress,
         cfg.flask_debug,
         ",".join(sorted(cfg.allowed_camera_ips)) if cfg.allowed_camera_ips else "*",
+        ",".join(sorted(cfg.filter_plates)) if cfg.filter_plates else "*",
         ",".join(sorted(cfg.filter_directions)) if cfg.filter_directions else "*",
         cfg.cooldown_seconds,
+        cfg.pushover_sound or "default",
     )
 
     try:

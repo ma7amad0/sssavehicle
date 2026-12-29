@@ -70,8 +70,10 @@ notepad .env
 | `LISTEN_PORT` | `8080` | TCP port for the HTTP listener |
 | `ENDPOINT_PATH` | `/hikvision/event` | Webhook POST path configured on the camera |
 | `FILTER_DIRECTION` | *(empty)* | Optional comma-separated directions (e.g. `enter` or `enter,forward`). Empty allows all. |
+| `FILTER_PLATES` | *(empty)* | Optional comma-separated watched plates (e.g. `DXB-A-48291` or `*48291`). Ignores hyphens/spaces/case; empty allows all. |
 | `COOLDOWN_SECONDS` | `5` | Per-plate suppression window in seconds (`0` disables) |
 | `PUSHOVER_PRIORITY` | `0` | Pushover priority (`-2` to `2`) |
+| `PUSHOVER_SOUND` | *(empty)* | Optional Pushover sound key (e.g. `incoming`, `siren`, `cashregister`, `vibrate`, `none`, or custom sound name). Empty uses default. |
 | `ALLOWED_CAMERA_IPS` | `10.168.201.70` | Comma-separated source IP allowlist. Empty allows all IPs. |
 
 ---

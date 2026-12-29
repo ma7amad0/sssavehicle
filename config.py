@@ -19,6 +19,40 @@ _PLACEHOLDER_VALUES = frozenset({
     "replace_me",
 })
 
+_BUILTIN_PUSHOVER_SOUNDS = frozenset({
+    "pushover",
+    "bike",
+    "bugle",
+    "cashregister",
+    "classical",
+    "cosmic",
+    "falling",
+    "gamelan",
+    "incoming",
+    "intermission",
+    "magic",
+    "mechanical",
+    "pianobar",
+    "siren",
+    "spacealarm",
+    "tugboat",
+    "alien",
+    "climb",
+    "persistent",
+    "echo",
+    "updown",
+    "vibrate",
+    "none",
+})
+
+
+def _normalize_pushover_sound(raw: str) -> str:
+    cleaned = raw.strip()
+    if not cleaned:
+        return ""
+    lowered = cleaned.lower()
+    return lowered if lowered in _BUILTIN_PUSHOVER_SOUNDS else cleaned
+
 
 def _parse_int(name: str, default: int, min_val: int | None = None, max_val: int | None = None) -> int:
     raw = os.getenv(name, "").strip()
@@ -68,6 +102,23 @@ def _parse_csv_set(raw: str, lowercase: bool = False) -> frozenset[str]:
     return frozenset(items)
 
 
+def normalize_plate(raw: str, keep_wildcards: bool = False) -> str:
+    """Normalize a license plate to uppercase alphanumeric characters (optionally keeping * and ?)."""
+    allowed_wildcards = {"*", "?"} if keep_wildcards else set()
+    return "".join(
+        ch for ch in raw.strip().upper() if ch.isalnum() or ch in allowed_wildcards
+    )
+
+
+def _parse_plate_filters(raw: str) -> frozenset[str]:
+    patterns = []
+    for part in raw.split(","):
+        normalized = normalize_plate(part, keep_wildcards=True)
+        if normalized:
+            patterns.append(normalized)
+    return frozenset(patterns)
+
+
 def _normalize_endpoint_path(raw: str) -> str:
     cleaned = raw.strip() or "/hikvision/event"
     if not cleaned.startswith("/"):
@@ -105,6 +156,8 @@ class Config:
     use_waitress: bool
     flask_debug: bool
     trust_proxy_headers: bool = False
+    filter_plates: frozenset[str] = frozenset()
+    pushover_sound: str = ""
 
     @property
     def is_pushover_configured(self) -> bool:
@@ -138,4 +191,6 @@ class Config:
             use_waitress=_parse_bool("USE_WAITRESS", True),
             flask_debug=_parse_bool("FLASK_DEBUG", False),
             trust_proxy_headers=_parse_bool("TRUST_PROXY_HEADERS", False),
+            filter_plates=_parse_plate_filters(os.getenv("FILTER_PLATES", "")),
+            pushover_sound=_normalize_pushover_sound(os.getenv("PUSHOVER_SOUND", "")),
         )
